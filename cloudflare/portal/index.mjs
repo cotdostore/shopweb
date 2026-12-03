@@ -1,6 +1,7 @@
 import {digest,accessHash,seal,unseal,randomToken} from './crypto.mjs';
 import {normalizeId,parseCredentials,safeUrl,isNetflixService,validateNetflixCredentials} from './parser.mjs';
 import {grantExpiry} from '../../portal-assets/duration.mjs';
+import {documentSource} from '../../portal-assets/docs-source.mjs';
 import {currentCode,normalizeSetupKey} from '../two-factor/worker.mjs';
 
 const API='/portal/api', HOUR=3600000;
@@ -121,13 +122,13 @@ export async function updateFromDoc(env,sourceId,paragraphs,observedAt=now()) {
  if(observedAt<=row.observed_at)return {ok:true,ignored:true};
  let credentials;
  try {credentials=parseCredentials(paragraphs,row.service);}catch(error){
-  await query(env,'UPDATE portal_accounts SET sync_error=?,observed_at=? WHERE id=? AND observed_at<?',error.message,observedAt,row.id,observedAt).run();
+  await query(env,'UPDATE portal_accounts SET sync_error=?,observed_at=? WHERE id=? AND source_id=? AND service=? AND observed_at<?',error.message,observedAt,row.id,sourceId,row.service,observedAt).run();
   throw new Problem(error.message,422);
  }
  const previous=row.secret?await unseal(row.secret,env.PORTAL_KEY,'account:'+row.id):null;
  const changed=JSON.stringify(previous)!==JSON.stringify(credentials);
- const updated=await query(env,`UPDATE portal_accounts SET secret=?,checked_at=?,updated_at=?,observed_at=?,sync_error=NULL WHERE id=? AND observed_at<? RETURNING id`,
-  changed?await seal(credentials,env.PORTAL_KEY,'account:'+row.id):row.secret,now(),changed?now():row.updated_at,observedAt,row.id,observedAt).first();
+ const updated=await query(env,`UPDATE portal_accounts SET secret=?,checked_at=?,updated_at=?,observed_at=?,sync_error=NULL WHERE id=? AND source_id=? AND service=? AND observed_at<? RETURNING id`,
+  changed?await seal(credentials,env.PORTAL_KEY,'account:'+row.id):row.secret,now(),changed?now():row.updated_at,observedAt,row.id,sourceId,row.service,observedAt).first();
  return {ok:true,changed:!!updated&&changed,ignored:!updated};
 }
 async function requireSyncToken(request,env) {
@@ -228,12 +229,15 @@ async function adminRoute(request,env,path) {
   const id=request.method==='POST'?crypto.randomUUID():String(data.id??'');
   const service=String(data.service??'').trim().toLowerCase(),label=String(data.label??'').trim();
   if(!/^[a-z0-9-]{2,40}$/.test(service)||!label||label.length>100)throw new Problem('Nhập mã dịch vụ và tên tài khoản hợp lệ.');
-  const source=data.sourceId?String(data.sourceId).trim():null;
-  if(source&&!/^[a-zA-Z0-9_-]{10,200}$/.test(source))throw new Problem('ID Google Docs không hợp lệ.');
+  let source=null;
+  if(data.sourceId){try{source=documentSource(data.sourceId).sourceId;}catch(error){throw new Problem(error.message);}}
   const current=await query(env,'SELECT * FROM portal_accounts WHERE id=?',id).first();
   if(request.method==='PUT'&&!current)throw new Problem('Không tìm thấy tài khoản.',404);
   let secret=current?.secret??null;
   let updatedAt=current?.updated_at??null,checkedAt=current?.checked_at??null;
+  // A new tab/source/service must never show the previous account's credentials.
+  const sourceChanged=!!current&&(source!==current.source_id||service!==current.service);
+  if(sourceChanged){secret=null;updatedAt=checkedAt=null;}
   if(data.credentials) {
    const value=data.credentials;
    let credentials;
@@ -248,8 +252,8 @@ async function adminRoute(request,env,path) {
   }
   try {
    if(request.method==='POST')await query(env,'INSERT INTO portal_accounts(id,service,label,source_id,secret,updated_at,checked_at,active) VALUES(?,?,?,?,?,?,?,?)',id,service,label,source,secret,updatedAt,checkedAt,data.active===false?0:1).run();
-   else await query(env,'UPDATE portal_accounts SET service=?,label=?,source_id=?,secret=?,updated_at=?,checked_at=?,active=?,sync_error=NULL WHERE id=?',service,label,source,secret,updatedAt,checkedAt,data.active===false?0:1,id).run();
-  }catch(error){if(String(error.message).includes('UNIQUE'))throw new Problem('Docs này đã được gắn với một tài khoản khác.',409);throw error;}
+   else await query(env,'UPDATE portal_accounts SET service=?,label=?,source_id=?,secret=?,updated_at=?,checked_at=?,active=?,sync_error=NULL,observed_at=CASE WHEN ? THEN 0 ELSE observed_at END WHERE id=?',service,label,source,secret,updatedAt,checkedAt,data.active===false?0:1,Number(sourceChanged),id).run();
+  }catch(error){if(String(error.message).includes('UNIQUE'))throw new Problem('Nguồn Docs/tab này đã được gắn với một tài khoản khác.',409);throw error;}
   return reply({ok:true,id});
  }
  if(path==='/admin/sync-token'&&request.method==='POST') {

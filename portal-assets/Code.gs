@@ -19,7 +19,20 @@ function portalConfig_() {
   return {url: url, token: token};
 }
 // Rank tabs by account content and title; ties keep document order.
-function portalSourceContent_(doc) {
+function portalSourceContent_(doc, tabId) {
+  if (tabId) {
+    let selected;
+    function find(items) {
+      (items || []).forEach(function(tab) {
+        if ((tab.tabProperties || {}).tabId === tabId)
+          selected = (((tab.documentTab || {}).body || {}).content || []);
+        find(tab.childTabs);
+      });
+    }
+    find(doc.tabs);
+    if (!selected) throw new Error('Configured Docs tab was not found.');
+    return selected;
+  }
   if (!doc.tabs || !doc.tabs.length) return (doc.body || {}).content;
   let best, bestScore = -Infinity;
   function hasAccount(items) {
@@ -60,15 +73,24 @@ function syncPortal() {
     if (sources.getResponseCode() !== 200)
       throw new Error('Cannot load portal documents, status ' + sources.getResponseCode());
     const ids = JSON.parse(sources.getContentText()).sourceIds;
-    if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9_-]{10,200}$/.test(id)))
+    if (!Array.isArray(ids) || ids.length > 1000 || ids.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9_-]{10,200}(?:\?tab=[a-zA-Z0-9._-]{1,200})?$/.test(id)))
       throw new Error('Invalid portal document list.');
     let failures = 0;
-    ids.forEach(function(id, index) {
+    const documents = new Map();
+    ids.forEach(function(sourceId, index) {
       try {
         const observedAt = Date.now();
+        const parts = sourceId.split('?tab='), id = parts[0], tabId = parts[1];
         // Advanced Docs service accepts documents.readonly; DocumentApp.openById
         // would require the broader documents write scope.
-        const doc = Docs.Documents.get(id, {includeTabsContent: true});
+        // Read a shared document once per run; each connection selects its own tab.
+        if (!documents.has(id)) {
+          try { documents.set(id, {doc: Docs.Documents.get(id, {includeTabsContent: true})}); }
+          catch (error) { documents.set(id, {error: error}); }
+        }
+        const loaded = documents.get(id);
+        if (loaded.error) throw loaded.error;
+        const doc = loaded.doc;
         const paragraphs = [];
         function walkContent(items) {
           (items || []).forEach(function(item) {
@@ -87,11 +109,11 @@ function syncPortal() {
         }
         // Preserve labeled Netflix fields (Access key, Profile, PIN, 2FA) verbatim.
         // The portal selects its parser using the account's service, not document text.
-        walkContent(portalSourceContent_(doc));
+        walkContent(portalSourceContent_(doc, tabId));
         const response = UrlFetchApp.fetch(config.url, {
           method: 'post', contentType: 'application/json',
           headers: {Authorization: 'Bearer ' + config.token},
-          payload: JSON.stringify({sourceId: id, observedAt: observedAt, paragraphs: paragraphs}),
+          payload: JSON.stringify({sourceId: sourceId, observedAt: observedAt, paragraphs: paragraphs}),
           muteHttpExceptions: true, followRedirects: false
         });
         if (response.getResponseCode() !== 200) throw new Error('Portal rejected sync, status ' + response.getResponseCode());

@@ -33,7 +33,7 @@ function parseNetflix(rows) {
  const emails=lines.flatMap((text,i)=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue(text))?[i]:[]);
  if(!emails.length)throw new Error('Không tìm thấy dòng email tài khoản trong Docs.');
  const fields={email:emailValue(lines[emails[0]])};
- const labels=/^(access[\s_-]*key|tên\s+profile|ten\s+profile|profile(?:\s+name)?|(?:mã\s+|ma\s+)?pin)\s*:\s*(.*)$/i;
+ const labels=/^(access[\s_-]*(?:key|code)|tên\s+profile|ten\s+profile|profile(?:\s+name)?|(?:mã\s+|ma\s+)?pin)\s*:\s*(.*)$/i;
  const account=lines.slice(emails[0]+1,emails[1]??lines.length);
  for(let i=0;i<account.length;i++){
   const match=account[i].match(labels);if(!match)continue;
@@ -42,13 +42,16 @@ function parseNetflix(rows) {
   const value=match[2]||(!labels.test(account[i+1]??'')?account[++i]:'');
   fields[key]=value??'';
  }
- fields.twoFactorUrl=verificationUrl(splitRows.slice(emails[0]+1,emails[1]??lines.length));
+ fields.twoFactorUrl=verificationUrl(splitRows.slice(emails[0]+1,emails[1]??lines.length),true);
  return validateNetflixCredentials(fields);
 }
-function verificationUrl(accountRows) {
+function verificationUrl(accountRows,preferExplicit=false) {
  const candidates=accountRows.filter(p=>/xác minh|xac minh|2fa|bấm vào đây|bam vao day/i.test(p.text))
  .flatMap(p=>{
   const explicit=p.text.match(/^(?:link\s*)?(?:2fa|lấy mã(?:\s+xác minh)?|lay ma(?:\s+xac minh)?|xác minh|xac minh)\s*:\s*(https:\/\/\S+)$/i);
+  // Pasting a new Netflix URL can leave the old Docs hyperlink target behind.
+  // An explicitly labeled URL is the value shown to the account owner.
+  if(preferExplicit&&explicit)return [safeUrl(explicit[1])].filter(Boolean);
   return [...p.links.map(l=>safeUrl(l.url)),explicit?safeUrl(explicit[1]):null].filter(Boolean);
  });
  const urls=[...new Set(candidates)];

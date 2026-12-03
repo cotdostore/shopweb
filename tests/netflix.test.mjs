@@ -15,6 +15,8 @@ const legacyExpected={username:'legacy@example.test',password:'fixture-password'
 test('Netflix uses five fields, supports soft line breaks and preserves leading zero PIN',()=>{
  for(const service of ['netflix','netflix-4k','netflix1'])assert.deepEqual(parseCredentials(paragraphs,service),expected);
  assert.deepEqual(parseCredentials([{text:lines.join('\n')}],'netflix'),expected);
+ assert.deepEqual(parseCredentials(paragraphs.map(p=>({text:p.text.replace('Access key:', 'Access code:')})),'netflix'),expected);
+ assert.deepEqual(parseCredentials([...paragraphs.slice(0,4),{text:'2FA: '+expected.twoFactorUrl,links:[{url:'https://example.test/old-target'}]}],'netflix'),expected);
  assert.deepEqual(parseCredentials([{text:'fixture@example.test'},{text:'Access_key:'},{text:'fixture-key'},{text:'Profile: Khách 01'},{text:'PIN: 0123'},{text:'2FA: https://example.test/netflix-verify'}],'netflix'),expected);
  for(const service of ['chatgpt','google','spotify',''])assert.deepEqual(parseCredentials(legacy,service),legacyExpected);
 });
