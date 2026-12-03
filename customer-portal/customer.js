@@ -30,16 +30,24 @@ async function api(path,method='GET',data,signal){
  const result=await response.json();if(!response.ok){const error=new Error(result.error||'Chưa kết nối được.');error.status=response.status;throw error;}return result;
 }
 function viewUrl(access){return pageBase+(access?'#access':'');}
-function clearDetails(){details=null;$('password').value='';$('username').value='';$('two-factor').removeAttribute('href');$('details').hidden=true;}
+function clearDetails(){details=null;for(const id of ['password','username','profile-name','profile-pin'])$(id).value='';$('two-factor').removeAttribute('href');$('details').hidden=true;}
 function cancelRefresh(){generation++;controller?.abort();controller=null;clearTimeout(timer);timer=null;}
 function loggedOut(){cancelRefresh();accessToken=null;selected=null;serviceVersion='';clearDetails();$('login').hidden=false;$('dashboard').hidden=true;$('logout').hidden=true;$('services').replaceChildren();history.replaceState(null,'',viewUrl(false));}
 function renderDetails(data){
  if(!data){clearDetails();return;}
  const previous=details;details=data;
+ const netflix=/^netflix(?:$|[-\d])/i.test(data.service);
  $('account-label').textContent=data.label;$('account-state').textContent=data.service==='chatgpt'?'ChatGPT':data.service;
- $('username').value=data.username;$('password').value=data.password;
- if(!previous||previous.password!==data.password){$('password').type='password';$('show-password').textContent='Hiện';$('show-password').setAttribute('aria-pressed','false');}
- $('two-factor').href=data.twoFactorUrl;$('sync-warning').hidden=!data.syncError&&!data.stale;
+ $('user-label').textContent=netflix?'Email':'Tài khoản';$('username').setAttribute('aria-label',netflix?'Email':'Tài khoản');
+ $('password-label').textContent=netflix?'Access key':'Mật khẩu';$('password').setAttribute('aria-label',netflix?'Access key':'Mật khẩu');
+ const password=netflix?data.accessKey:data.password;
+ $('username').value=(netflix?data.email??data.username:data.username)??'';$('password').value=password??'';
+ if(!previous||previous.service!==data.service||$('password').value!==(previous.accessKey??previous.password)){$('password').type='password';$('show-password').textContent='Hiện';$('show-password').setAttribute('aria-pressed','false');}
+ $('netflix-fields').hidden=!netflix;$('profile-name').value=netflix?data.profileName??'':'';$('profile-pin').value=netflix?data.pin??'':'';
+ if(!previous||previous.service!==data.service||previous.pin!==data.pin){$('profile-pin').type='password';$('show-pin').textContent='Hiện';$('show-pin').setAttribute('aria-pressed','false');}
+ $('two-factor').hidden=!data.twoFactorUrl;$('two-factor').removeAttribute('href');if(data.twoFactorUrl)$('two-factor').href=data.twoFactorUrl;
+ $('usage-text').textContent=netflix?'Đăng nhập bằng email và access key được cấp, chọn đúng tên profile và nhập mã PIN. Dùng nút lấy mã xác minh 2FA khi cần. Không thay đổi thông tin bảo mật hoặc dùng profile khác.':'Đăng nhập bằng tài khoản và mật khẩu được cấp. Không thay đổi thông tin bảo mật. Xem hướng dẫn và giới hạn thiết bị shop đã gửi cho gói của bạn.';
+ $('sync-warning').hidden=!data.syncError&&!data.stale&&(!netflix||!!(data.email&&data.accessKey&&data.profileName&&data.pin&&data.twoFactorUrl));
  $('updated').textContent='Cập nhật: '+date(data.updatedAt)+' · giờ VN';$('expiry').textContent=data.expiresAt?'Hết hạn: '+date(data.expiresAt):'Theo thời hạn shop cấp';$('details').hidden=false;
 }
 function renderServices(accounts){
@@ -88,8 +96,10 @@ $('services').addEventListener('click',event=>{const card=event.target.closest('
 $('login-form').addEventListener('submit',async event=>{event.preventDefault();$('login-submit').disabled=true;cancelRefresh();notice('');try{const result=await api('/login','POST',{accessId:$('access-id').value});if(remoteApi)accessToken=result.token;$('access-id').value='';await refresh();}catch(error){notice(error.message,true);}finally{$('login-submit').disabled=false;}});
 $('logout').addEventListener('click',async()=>{cancelRefresh();clearDetails();try{await api('/logout','POST',{});loggedOut();notice('Đã đăng xuất.');}catch(error){loggedOut();notice(error.message,true);}});
 $('show-password').addEventListener('click',()=>{const show=$('password').type==='password';$('password').type=show?'text':'password';$('show-password').textContent=show?'Ẩn':'Hiện';$('show-password').setAttribute('aria-pressed',String(show));});
+$('show-pin').addEventListener('click',()=>{const show=$('profile-pin').type==='password';$('profile-pin').type=show?'text':'password';$('show-pin').textContent=show?'Ẩn':'Hiện';$('show-pin').setAttribute('aria-pressed',String(show));});
 async function copy(id,button){try{await navigator.clipboard.writeText($(id).value);const old=button.textContent;button.textContent='Đã chép';setTimeout(()=>button.textContent=old,1500);}catch{$(id).select();notice('Chọn và sao chép trường thông tin này trên thiết bị của bạn.');}}
 $('copy-user').addEventListener('click',event=>copy('username',event.currentTarget));$('copy-password').addEventListener('click',event=>copy('password',event.currentTarget));
+$('copy-profile').addEventListener('click',event=>copy('profile-name',event.currentTarget));$('copy-pin').addEventListener('click',event=>copy('profile-pin',event.currentTarget));
 document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelRefresh();clearDetails();}else refresh();});
 window.addEventListener('pagehide',()=>{cancelRefresh();clearDetails();});
 window.addEventListener('pageshow',()=>refresh());

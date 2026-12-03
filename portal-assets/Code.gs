@@ -24,9 +24,10 @@ function portalSourceContent_(doc) {
   let best, bestScore = -Infinity;
   function hasAccount(items) {
     return (items || []).some(function(item) {
-      const text = ((item.paragraph || {}).elements || []).map(e => (e.textRun || {}).content || '').join('').trim()
-        .replace(/^(?:tk|tài khoản|tai khoan|email)\s*:\s*/i, '');
-      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text) || ((item.table || {}).tableRows || [])
+      const text = ((item.paragraph || {}).elements || []).map(e => (e.textRun || {}).content || '').join('');
+      // Netflix fields can share a paragraph separated by soft line breaks.
+      return text.split(/\r?\n/).some(line => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+        line.trim().replace(/^(?:tk|tài khoản|tai khoan|email)\s*:\s*/i, ''))) || ((item.table || {}).tableRows || [])
         .some(row => (row.tableCells || []).some(cell => hasAccount(cell.content)));
     });
   }
@@ -84,6 +85,8 @@ function syncPortal() {
             });
           });
         }
+        // Preserve labeled Netflix fields (Access key, Profile, PIN, 2FA) verbatim.
+        // The portal selects its parser using the account's service, not document text.
         walkContent(portalSourceContent_(doc));
         const response = UrlFetchApp.fetch(config.url, {
           method: 'post', contentType: 'application/json',

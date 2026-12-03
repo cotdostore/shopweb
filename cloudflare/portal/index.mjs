@@ -1,5 +1,5 @@
 import {digest,accessHash,seal,unseal,randomToken} from './crypto.mjs';
-import {normalizeId,parseCredentials,safeUrl} from './parser.mjs';
+import {normalizeId,parseCredentials,safeUrl,isNetflixService,validateNetflixCredentials} from './parser.mjs';
 import {grantExpiry} from '../../portal-assets/duration.mjs';
 import {currentCode,normalizeSetupKey} from '../two-factor/worker.mjs';
 
@@ -120,7 +120,7 @@ export async function updateFromDoc(env,sourceId,paragraphs,observedAt=now()) {
  if(!Number.isSafeInteger(observedAt)||observedAt>now()+60000||observedAt<now()-10*60000)throw new Problem('Mốc đồng bộ không hợp lệ.');
  if(observedAt<=row.observed_at)return {ok:true,ignored:true};
  let credentials;
- try {credentials=parseCredentials(paragraphs);}catch(error){
+ try {credentials=parseCredentials(paragraphs,row.service);}catch(error){
   await query(env,'UPDATE portal_accounts SET sync_error=?,observed_at=? WHERE id=? AND observed_at<?',error.message,observedAt,row.id,observedAt).run();
   throw new Problem(error.message,422);
  }
@@ -236,8 +236,14 @@ async function adminRoute(request,env,path) {
   let updatedAt=current?.updated_at??null,checkedAt=current?.checked_at??null;
   if(data.credentials) {
    const value=data.credentials;
-   if(typeof value.username!=='string'||!value.username.trim()||value.username.length>500||typeof value.password!=='string'||!value.password||value.password.length>1000||!safeUrl(value.twoFactorUrl))throw new Problem('Cần tài khoản, mật khẩu và link HTTPS 2FA hợp lệ.');
-   secret=await seal({username:value.username.trim(),password:value.password,twoFactorUrl:safeUrl(value.twoFactorUrl)},env.PORTAL_KEY,'account:'+id);
+   let credentials;
+   if(isNetflixService(service)){
+    try{credentials=validateNetflixCredentials(value);}catch(error){throw new Problem(error.message);}
+   }else{
+    if(typeof value.username!=='string'||!value.username.trim()||value.username.length>500||typeof value.password!=='string'||!value.password||value.password.length>1000||!safeUrl(value.twoFactorUrl))throw new Problem('Cần tài khoản, mật khẩu và link HTTPS 2FA hợp lệ.');
+    credentials={username:value.username.trim(),password:value.password,twoFactorUrl:safeUrl(value.twoFactorUrl)};
+   }
+   secret=await seal(credentials,env.PORTAL_KEY,'account:'+id);
    updatedAt=checkedAt=now();
   }
   try {
