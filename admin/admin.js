@@ -24,7 +24,15 @@ function renderTotpLinks(links){
    try{await navigator.clipboard.writeText(input.value);copy.textContent='Đã chép';}
    catch{input.select();notice('Đã chọn link. Bấm Ctrl+C để sao chép.');}
   });
-  controls.append(input,copy);value.append(controls);row.append(name,value);rows.append(row);
+  const remove=button('Xóa',async()=>{
+   if(!confirm('Xóa link 2FA "'+link.label+'"? Link này sẽ ngừng tạo mã ngay. Nếu đã gắn vào tài khoản hoặc Google Docs, hãy thay link ở đó.'))return;
+   const version=generation;
+   await api('/admin/totp','DELETE',{url:link.url});
+   if(version!==generation)return;
+   await load();
+   if(version===generation)notice('Đã xóa link 2FA "'+link.label+'". Link cũ không còn lấy được mã.');
+  },'secondary danger');
+  controls.append(input,copy,remove);value.append(controls);row.append(name,value);rows.append(row);
  }
  list.replaceChildren(rows);
  $('totp-empty').hidden=links.length>0;
