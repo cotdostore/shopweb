@@ -39,7 +39,7 @@ function portalSourceContent_(doc, tabId) {
     return (items || []).some(function(item) {
       const text = ((item.paragraph || {}).elements || []).map(e => (e.textRun || {}).content || '').join('');
       // Netflix fields can share a paragraph separated by soft line breaks.
-      return text.split(/\r?\n/).some(line => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+      return text.split(/\r\n|[\n\r\v\u2028\u2029]/).some(line => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
         line.trim().replace(/^(?:tk|tài khoản|tai khoan|email)\s*:\s*/i, ''))) || ((item.table || {}).tableRows || [])
         .some(row => (row.tableCells || []).some(cell => hasAccount(cell.content)));
     });
@@ -78,6 +78,7 @@ function syncPortal() {
     let failures = 0;
     const documents = new Map();
     ids.forEach(function(sourceId, index) {
+      let stage = 'read_document', status = null;
       try {
         const observedAt = Date.now();
         const parts = sourceId.split('?tab='), id = parts[0], tabId = parts[1];
@@ -109,18 +110,21 @@ function syncPortal() {
         }
         // Preserve labeled Netflix fields (Access key, Profile, PIN, 2FA) verbatim.
         // The portal selects its parser using the account's service, not document text.
+        stage = 'select_tab';
         walkContent(portalSourceContent_(doc, tabId));
+        stage = 'portal_sync';
         const response = UrlFetchApp.fetch(config.url, {
           method: 'post', contentType: 'application/json',
           headers: {Authorization: 'Bearer ' + config.token},
           payload: JSON.stringify({sourceId: sourceId, observedAt: observedAt, paragraphs: paragraphs}),
           muteHttpExceptions: true, followRedirects: false
         });
-        if (response.getResponseCode() !== 200) throw new Error('Portal rejected sync, status ' + response.getResponseCode());
+        status = response.getResponseCode();
+        if (status !== 200) throw new Error('Portal rejected sync, status ' + status);
       } catch (error) {
         failures++;
-        // Do not log document text, credentials, URLs, token or response bodies.
-        console.error('Portal document sync failed at index ' + index);
+        // Identify the configured source without logging credentials or 2FA links.
+        console.error('Portal document sync failed: ' + JSON.stringify({index: index, sourceId: sourceId, stage: stage, status: status}));
       }
     });
     if (failures) throw new Error(failures + ' document(s) could not sync. Check access and portal account status.');

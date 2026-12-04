@@ -17,6 +17,19 @@ test('Docs credentials accept labeled fields and preserve the original hyperlink
   {text:'fixture@example.test'},{text:'fixture-password'},{text:'LẤY MÃ XÁC MINH: BẤM VÀO ĐÂY',links:[{url:'https://example.test/verify'}]}
  ]),expected);
 });
+test('Docs credentials accept Shift+Enter and Unicode line separators without mixing accounts',()=>{
+ const expected={username:'fixture@example.test',password:'fixture-password@@',twoFactorUrl:'https://example.test/verify'};
+ for(const separator of ['\v','\n','\r\n','\r','\u2028','\u2029']){
+  assert.deepEqual(parseCredentials([{text:['Tk: fixture@example.test','Mk: fixture-password@@','Link 2fa: https://example.test/verify'].join(separator)+'\n'}]),expected);
+  assert.deepEqual(parseCredentials([{text:['Tk: fixture@example.test','Mk: fixture-password@@','LẤY MÃ XÁC MINH: BẤM VÀO ĐÂY'].join(separator),links:[{url:'mailto:fixture@example.test'},{url:'https://example.test/verify'}]}]),expected);
+ }
+ const first=['Tk: first@example.test','Mk: first-password'];
+ const second=['Tk: second@example.test','Mk: second-password','Link 2fa: https://example.test/second'];
+ assert.throws(()=>parseCredentials([{text:[...first,...second].join('\v')}]),/link HTTPS/);
+ assert.throws(()=>parseCredentials([{text:[...first,'2FA: Bấm vào đây',...second].join('\v'),links:[{url:'https://example.test/second'}]}]),/link HTTPS/);
+ assert.deepEqual(parseCredentials([{text:[...first,'Link 2fa: https://example.test/first',...second].join('\v')}]),{username:'first@example.test',password:'first-password',twoFactorUrl:'https://example.test/first'});
+});
+
 test('Docs credentials reject ambiguous fields and unsafe verification links',()=>{
  assert.throws(()=>parseCredentials([{text:'Tk: fixture@example.test'},{text:'Link 2fa: https://example.test/verify'}]),/dòng mật khẩu/);
  assert.throws(()=>parseCredentials([{text:'Tk: first@example.test'},{text:'second@example.test'},{text:'Mk: fixture'}]),/dòng mật khẩu/);
@@ -98,4 +111,15 @@ test('discovery failure releases lock without using stale local IDs',()=>{
 test('an inaccessible Doc does not prevent the remaining Docs from syncing',()=>{
  const h=harness();h.setIds(['document_broken','document_new']);assert.throws(h.run,/1 document/);
  assert.deepEqual(h.sent.map(p=>p.sourceId),['document_new']);assert.equal(h.released(),1);
+});
+
+test('sync logs identify a rejected source and tab without including credentials or response bodies',()=>{
+ const errors=[];
+ const context=vm.createContext({console:{error:value=>errors.push(value)},PropertiesService:{getScriptProperties:()=>({getProperty:key=>key==='PORTAL_SYNC_URL'?'https://worker.example/portal/api/sync':'fixture-sync-token'})},LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},Docs:{Documents:{get:()=>({tabs:[{tabProperties:{tabId:'t.fixture'},documentTab:{body:{content:[]}}}]})}},UrlFetchApp:{fetch(url,options){return options.method==='get'?{getResponseCode:()=>200,getContentText:()=>JSON.stringify({sourceIds:['document_fixture?tab=t.fixture']})}:{getResponseCode:()=>422,getContentText:()=>'{"error":"fixture-sensitive-response"}'};}}});
+ vm.runInContext(script,context);assert.throws(()=>context.syncPortal(),/1 document/);
+ assert.equal(errors.length,1);assert.match(errors[0],/document_fixture\?tab=t.fixture/);assert.match(errors[0],/portal_sync/);assert.match(errors[0],/422/);
+ assert.doesNotMatch(errors[0],/fixture-sync-token|fixture-sensitive-response/);
+ const body=text=>[{paragraph:{elements:[{textRun:{content:text}}]}}];
+ const live=body('Tk: fixture@example.test\vMk: fixture-password\v2FA: https://example.test/verify\n');
+ assert.equal(context.portalSourceContent_({tabs:[{tabProperties:{title:'main'},documentTab:{body:{content:body('Help only')}}},{tabProperties:{title:'Other'},documentTab:{body:{content:live}}}]}),live);
 });

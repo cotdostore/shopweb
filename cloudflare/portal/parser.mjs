@@ -23,14 +23,7 @@ export function validateNetflixCredentials(value) {
 }
 function parseNetflix(rows) {
  const emailValue=text=>text.replace(/^(?:tk|tài khoản|tai khoan|email)\s*:\s*/i,'');
- const isEmail=text=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue(text));
- const splitRows=rows.flatMap(p=>{
-  const texts=p.text.split(/\r?\n/).map(text=>text.trim());
-  // Paragraph-level hyperlinks cannot be assigned safely across multiple accounts.
-  // In that case require an explicit 2FA URL on the account's own line.
-  const links=texts.filter(isEmail).length>1?[]:p.links;
-  return texts.map(text=>({text,links}));
- }).filter(p=>p.text);
+ const splitRows=rows.filter(p=>p.text);
  const lines=splitRows.map(p=>p.text);
  const emails=lines.flatMap((text,i)=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue(text))?[i]:[]);
  if(!emails.length)throw new Error('Không tìm thấy dòng email tài khoản trong Docs.');
@@ -62,7 +55,15 @@ function verificationUrl(accountRows,preferExplicit=false) {
 }
 export function parseCredentials(paragraphs,service='',label='') {
  if (!Array.isArray(paragraphs)||paragraphs.length>5000) throw new Error('Cấu trúc tài liệu không hợp lệ.');
- const rows=paragraphs.map(p=>({text:typeof p.text==='string'?p.text.trim():'',links:Array.isArray(p.links)?p.links:[]}));
+ const rows=paragraphs.flatMap(p=>{
+  // Docs represents Shift+Enter as a vertical tab (U+000B), not a paragraph.
+  const lines=(typeof p?.text==='string'?p.text:'').split(/\r\n|[\n\r\v\u2028\u2029]/).map(text=>text.trim());
+  const emailCount=lines.filter(text=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text.replace(/^(?:tk|tài khoản|tai khoan|email)\s*:\s*/i,''))).length;
+  // Without character offsets, hyperlinks spanning multiple accounts are ambiguous.
+  // Explicit 2FA URLs on each account's own line remain supported.
+  const links=emailCount>1?[]:Array.isArray(p?.links)?p.links:[];
+  return lines.map(text=>({text,links}));
+ });
  if(isNetflixService(service,label))return parseNetflix(rows);
  const emails=rows.flatMap((p,i)=>{
   const value=p.text.replace(/^(?:tk|tài khoản|tai khoan|email)\s*:\s*/i,'');
