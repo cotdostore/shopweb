@@ -121,7 +121,7 @@ export async function updateFromDoc(env,sourceId,paragraphs,observedAt=now()) {
  if(!Number.isSafeInteger(observedAt)||observedAt>now()+60000||observedAt<now()-10*60000)throw new Problem('Mốc đồng bộ không hợp lệ.');
  if(observedAt<=row.observed_at)return {ok:true,ignored:true};
  let credentials;
- try {credentials=parseCredentials(paragraphs,row.service);}catch(error){
+ try {credentials=parseCredentials(paragraphs,row.service,row.label);}catch(error){
   await query(env,'UPDATE portal_accounts SET sync_error=?,observed_at=? WHERE id=? AND source_id=? AND service=? AND observed_at<?',error.message,observedAt,row.id,sourceId,row.service,observedAt).run();
   throw new Problem(error.message,422);
  }
@@ -241,7 +241,7 @@ async function adminRoute(request,env,path) {
   if(data.credentials) {
    const value=data.credentials;
    let credentials;
-   if(isNetflixService(service)){
+   if(isNetflixService(service,label)){
     try{credentials=validateNetflixCredentials(value);}catch(error){throw new Problem(error.message);}
    }else{
     if(typeof value.username!=='string'||!value.username.trim()||value.username.length>500||typeof value.password!=='string'||!value.password||value.password.length>1000||!safeUrl(value.twoFactorUrl))throw new Problem('Cần tài khoản, mật khẩu và link HTTPS 2FA hợp lệ.');

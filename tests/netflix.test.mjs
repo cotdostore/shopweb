@@ -6,6 +6,7 @@ import {webcrypto} from 'node:crypto';
 import {parseCredentials,fromGoogleDocument,validateNetflixCredentials} from '../cloudflare/portal/parser.mjs';
 import {updateFromDoc,handlePortal} from '../cloudflare/portal/index.mjs';
 import {base64,seal,unseal} from '../cloudflare/portal/crypto.mjs';
+import {serviceBrand} from '../portal-assets/service-brand.mjs';
 globalThis.crypto??=webcrypto;
 const expected={email:'fixture@example.test',accessKey:'fixture-key',profileName:'Khách 01',pin:'0123',twoFactorUrl:'https://example.test/netflix-verify'};
 const lines=['Email: fixture@example.test','Access key: fixture-key','Tên profile: Khách 01','Mã PIN: 0123','Link 2fa: https://example.test/netflix-verify'];
@@ -13,7 +14,8 @@ const paragraphs=lines.map(text=>({text}));
 const legacy=[{text:'Tk: legacy@example.test'},{text:'Mk: fixture-password'},{text:'2FA: https://example.test/verify'}];
 const legacyExpected={username:'legacy@example.test',password:'fixture-password',twoFactorUrl:'https://example.test/verify'};
 test('Netflix uses five fields, supports soft line breaks and preserves leading zero PIN',()=>{
- for(const service of ['netflix','netflix-4k','netflix1'])assert.deepEqual(parseCredentials(paragraphs,service),expected);
+ for(const service of ['netflix','netflix-4k','netflix1','netflixf1','netflixfam5'])assert.deepEqual(parseCredentials(paragraphs,service),expected);
+ assert.deepEqual(parseCredentials(paragraphs,'nf-slot5','Netflix - Slot fam 5'),expected);
  assert.deepEqual(parseCredentials([{text:lines.join('\n')}],'netflix'),expected);
  assert.deepEqual(parseCredentials(paragraphs.map(p=>({text:p.text.replace('Access key:', 'Access code:')})),'netflix'),expected);
  assert.deepEqual(parseCredentials([...paragraphs.slice(0,4),{text:'2FA: '+expected.twoFactorUrl,links:[{url:'https://example.test/old-target'}]}],'netflix'),expected);
@@ -47,7 +49,7 @@ test('Apps Script selects Netflix multiline account tab and posts all five field
  assert.deepEqual(parseCredentials(fromGoogleDocument({body:{content}}),'netflix'),expected);
 });
 test('sync encrypts Netflix and legacy shapes separately, serves customer fields, retains last valid data on failure',async()=>{
- const accounts=[{id:'netflix-account',source_id:'document_netflix',service:'netflix',label:'Netflix',active:1,observed_at:0},{id:'legacy-account',source_id:'document_legacy',service:'chatgpt',label:'ChatGPT',active:1,observed_at:0}];
+ const accounts=[{id:'netflix-account',source_id:'document_netflix',service:'netflixf1',label:'Netflix - Slot fam 5',active:1,observed_at:0},{id:'legacy-account',source_id:'document_legacy',service:'chatgpt',label:'ChatGPT',active:1,observed_at:0}];
  const env={PORTAL_KEY:base64(new Uint8Array(32).fill(42)),PORTAL_DB:{prepare(sql){return {bind(...args){return {
  async first(){
   if(sql.includes('SELECT * FROM portal_accounts'))return accounts.find(a=>a.source_id===args[0]);
@@ -74,9 +76,10 @@ test('sync encrypts Netflix and legacy shapes separately, serves customer fields
 const customerScript=await readFile(new URL('../customer-portal/customer.js',import.meta.url),'utf8');
 const html=await readFile(new URL('../customer-portal/index.html',import.meta.url),'utf8');
 function customer(){
- const elements=new Map([...html.matchAll(/id="([^"]+)"/g)].map(match=>[match[1],{value:'',type:'password',hidden:false,textContent:'',attributes:{},classList:{toggle(){}},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];if(k==='href')delete this.href;},addEventListener(type,listener){this[type]=listener;}}]));
- const context=vm.createContext({URL,Intl,AbortController,clearTimeout,setTimeout,location:{href:'https://example.test/customer-portal/'},document:{readyState:'loading',querySelector:()=>({content:'https://example.test/portal/api'}),getElementById:id=>elements.get(id),addEventListener(){}},window:{addEventListener(){}},navigator:{clipboard:{writeText:async value=>{context.copied=value;}}}});
- vm.runInContext(customerScript,context);
+ const element=()=>({value:'',type:'password',hidden:false,textContent:'',children:[],dataset:{},attributes:{},classList:{toggle(){}},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];if(k==='href')delete this.href;},addEventListener(type,listener){this[type]=listener;},append(...nodes){this.children.push(...nodes);},replaceChildren(fragment){this.children=fragment?.children??[];},scrollIntoView(){}});
+ const elements=new Map([...html.matchAll(/id="([^"]+)"/g)].map(match=>[match[1],element()]));
+ const context=vm.createContext({serviceBrand,URL,Intl,AbortController,clearTimeout,setTimeout,history:{replaceState(){}},location:{href:'https://example.test/customer-portal/'},document:{readyState:'loading',querySelector:()=>({content:'https://example.test/portal/api'}),getElementById:id=>elements.get(id),addEventListener(){},createElement:element,createDocumentFragment:element},window:{addEventListener(){}},navigator:{clipboard:{writeText:async value=>{context.copied=value;}}}});
+ vm.runInContext(customerScript.replace(/^import .*;\r?\n/gm,''),context);
  return {context,el:id=>elements.get(id)};
 }
 test('customer switches Netflix to standard accounts, masks secrets, copies fields and clears on logout',async()=>{
@@ -100,4 +103,28 @@ test('customer switches Netflix to standard accounts, masks secrets, copies fiel
  assert.equal(el('details').hidden,true);assert.equal(el('two-factor').href,undefined);
  context.renderDetails({id:'n',service:'netflix',label:'Netflix',...legacyExpected});
  assert.equal(el('sync-warning').hidden,false);assert.equal(el('password').value,'');assert.equal(el('two-factor').href,legacyExpected.twoFactorUrl);
+});
+
+test('app logos follow display names and accept custom service suffixes',()=>{
+ const {context,el}=customer();
+ for(const [code,label,logo] of [['netflixf1','Netflix - Slot fam 5','netflix.png'],['nf-slot5','Netflix - Slot fam 5','netflix.png'],['custom-01','Tài khoản Google Drive 2TB','google-drive.png'],['google-photos2','Google Photos','google-photos.png'],['gptindividual1','GPT Riêng 1','chatgpt.png'],['capcutpro','CapCut Pro','capcut.png'],['custom','Spotify Premium','spotify.png']]){
+  assert.equal(context.serviceLogo(code,label),logo);
+ }
+ context.renderServices([{id:'netflix-account',service:'netflixf1',label:'Netflix - Slot fam 5'}]);
+ assert.equal(el('services').children[0].children[0].children[0].src,'../assets/netflix.png');
+});
+
+test('a single Netflix service shows pending details, then its five synced fields',async()=>{
+ const {context,el}=customer();
+ const account={id:'netflix-account',service:'netflixf1',label:'Netflix - Slot fam 5',sync_error:'fixture sync failure'};
+ let snapshot={accounts:[account],details:null};
+ context.fetch=async()=>({ok:true,json:async()=>snapshot});
+ await context.refresh();context.cancelRefresh();
+ assert.equal(el('details').hidden,false);assert.equal(el('credential-fields').hidden,true);assert.equal(el('details-pending').hidden,false);
+ assert.match(el('details-pending').textContent,/chưa đồng bộ/);assert.equal(el('account-label').textContent,account.label);
+ snapshot={accounts:[account],details:{...account,...expected}};
+ await context.refresh();context.cancelRefresh();
+ assert.equal(el('details').hidden,false);assert.equal(el('credential-fields').hidden,false);assert.equal(el('details-pending').hidden,true);
+ assert.equal(el('password-label').textContent,'Access key');assert.equal(el('profile-name').value,expected.profileName);assert.equal(el('profile-pin').value,expected.pin);
+ assert.equal(el('two-factor').href,expected.twoFactorUrl);
 });

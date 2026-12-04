@@ -8,11 +8,13 @@ const modules=Object.fromEntries(await Promise.all(names.map(async name=>{
  // Keep the deployed Worker module layout while sharing the browser's canonical file.
  if(name==='portal/index.mjs')source=source.replace("from '../../portal-assets/duration.mjs'","from './duration.mjs'");
  if(name==='portal/index.mjs')source=source.replace("from '../../portal-assets/docs-source.mjs'","from './docs-source.mjs'");
+ if(name==='portal/parser.mjs')source=source.replace("from '../../portal-assets/service-brand.mjs'","from './service-brand.mjs'");
  if(name==='bot/worker.js')source=source.replace("from '../../prices-core.js'","from '../shared/prices-core.mjs'");
  return [name,source];
 })));
 modules['portal/duration.mjs']=await readFile(path.join(root,'../portal-assets/duration.mjs'),'utf8');
 modules['portal/docs-source.mjs']=await readFile(path.join(root,'../portal-assets/docs-source.mjs'),'utf8');
+modules['portal/service-brand.mjs']=await readFile(path.join(root,'../portal-assets/service-brand.mjs'),'utf8');
 modules['shared/prices-core.mjs']=await readFile(path.join(root,'../prices-core.js'),'utf8');
 await mkdir(path.join(root,'dist'),{recursive:true});
 await writeFile(path.join(root,'dist/modules.json'),JSON.stringify(modules));

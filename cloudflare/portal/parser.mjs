@@ -1,3 +1,5 @@
+import {serviceBrand} from '../../portal-assets/service-brand.mjs';
+
 export function normalizeId(value) {
  if (typeof value !== 'string') throw new Error('ID không hợp lệ.');
  const id=value.trim().toLowerCase();
@@ -8,7 +10,7 @@ export function safeUrl(value) {
  try { const url=new URL(value); return url.protocol==='https:'&&!url.username&&!url.password ? url.href : null; } catch { return null; }
 }
 // Source paragraphs are data only. No source text is evaluated or used as commands.
-export const isNetflixService=service=>/^netflix(?:$|[-\d])/i.test(service??'');
+export const isNetflixService=(service,label='')=>serviceBrand(service,label)?.id==='netflix';
 export function validateNetflixCredentials(value) {
  if(typeof value?.email!=='string'||value.email.length>500||!(/^[^\s@]+@[^\s@]+\.[^\s@]+$/).test(value.email.trim())||
   typeof value.accessKey!=='string'||!value.accessKey.trim()||value.accessKey.length>1000||
@@ -58,10 +60,10 @@ function verificationUrl(accountRows,preferExplicit=false) {
  if(urls.length!==1) throw new Error('Cần đúng một link HTTPS lấy mã 2FA trong Docs.');
  return urls[0];
 }
-export function parseCredentials(paragraphs,service='') {
+export function parseCredentials(paragraphs,service='',label='') {
  if (!Array.isArray(paragraphs)||paragraphs.length>5000) throw new Error('Cấu trúc tài liệu không hợp lệ.');
  const rows=paragraphs.map(p=>({text:typeof p.text==='string'?p.text.trim():'',links:Array.isArray(p.links)?p.links:[]}));
- if(isNetflixService(service))return parseNetflix(rows);
+ if(isNetflixService(service,label))return parseNetflix(rows);
  const emails=rows.flatMap((p,i)=>{
   const value=p.text.replace(/^(?:tk|tài khoản|tai khoan|email)\s*:\s*/i,'');
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)?[{i,value}]:[];

@@ -1,25 +1,8 @@
+import {serviceBrand} from '../portal-assets/service-brand.mjs';
 const $=id=>document.getElementById(id);
 const remoteApi=document.querySelector('meta[name="portal-api"]')?.content;
 const pageBase=new URL('./',location.href).pathname;
-const serviceLogos=new Map(Object.entries({
- chatgpt:'chatgpt.png',gpt:'chatgpt.png',openai:'chatgpt.png',netflix:'netflix.png',
- google:'google.svg',gg:'google.svg',gemini:'gemini.png',googlegemini:'gemini.png',gggemini:'gemini.png',
- googleone:'ggone.png',ggone:'ggone.png',googledrive:'google-drive.png',ggdrive:'google-drive.png',
- googlephotos:'google-photos.png',ggphotos:'google-photos.png',
- youtube:'youtube.png',ytb:'youtube.png',yt:'youtube.png',
- applearcade:'apple-arcade.png',applemusic:'apple-music.png',appletv:'apple-tv.png',icloud:'icloud.png',
- canva:'canva.png',capcut:'capcut.png',duolingo:'duolingo.png',meitu:'meitu.png',quizlet:'quizlet.png',
- scribd:'scribd.png',soundcloud:'soundcloud.png',spotify:'spotify.png',studocu:'studocu.png'
-}));
-function serviceLogo(code){
- const parts=code.toLowerCase().match(/[a-z0-9]+/g)??[];
- // Check the most specific brand first so google-drive keeps its own icon.
- while(parts.length){
-  const logo=serviceLogos.get(parts.join('').replace(/\d+$/,''));
-  if(logo)return logo;
-  parts.pop();
- }
-}
+function serviceLogo(code,label=''){return serviceBrand(code,label)?.logo;}
 // Sessions stay in memory. Credentials and permissions are never cached across requests.
 let accessToken=null,selected=null,details=null,timer=null,controller=null,generation=0,serviceVersion='';
 const formatter=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
@@ -33,11 +16,18 @@ function viewUrl(access){return pageBase+(access?'#access':'');}
 function clearDetails(){details=null;for(const id of ['password','username','profile-name','profile-pin'])$(id).value='';$('two-factor').removeAttribute('href');$('details').hidden=true;}
 function cancelRefresh(){generation++;controller?.abort();controller=null;clearTimeout(timer);timer=null;}
 function loggedOut(){cancelRefresh();accessToken=null;selected=null;serviceVersion='';clearDetails();$('login').hidden=false;$('dashboard').hidden=true;$('logout').hidden=true;$('services').replaceChildren();history.replaceState(null,'',viewUrl(false));}
-function renderDetails(data){
- if(!data){clearDetails();return;}
+function renderDetails(data,account){
+ if(!data){
+  clearDetails();if(!account)return;
+  $('account-label').textContent=account.label;$('account-state').textContent=serviceBrand(account.service,account.label)?.name??account.service;
+  $('credential-fields').hidden=true;$('details-pending').hidden=false;
+  $('details-pending').textContent=account.sync_error?'Thông tin tài khoản chưa đồng bộ được từ Docs. Vui lòng nhắn shop để kiểm tra. Trang sẽ tự cập nhật khi có thông tin.':'Thông tin tài khoản đang được đồng bộ từ Docs. Trang sẽ tự cập nhật khi có thông tin.';
+  $('details').hidden=false;return;
+ }
+ $('credential-fields').hidden=false;$('details-pending').hidden=true;
  const previous=details;details=data;
- const netflix=/^netflix(?:$|[-\d])/i.test(data.service);
- $('account-label').textContent=data.label;$('account-state').textContent=data.service==='chatgpt'?'ChatGPT':data.service;
+ const netflix=serviceBrand(data.service,data.label)?.id==='netflix';
+ $('account-label').textContent=data.label;$('account-state').textContent=serviceBrand(data.service,data.label)?.name??data.service;
  $('user-label').textContent=netflix?'Email':'Tài khoản';$('username').setAttribute('aria-label',netflix?'Email':'Tài khoản');
  $('password-label').textContent=netflix?'Access key':'Mật khẩu';$('password').setAttribute('aria-label',netflix?'Access key':'Mật khẩu');
  const password=netflix?data.accessKey:data.password;
@@ -58,7 +48,7 @@ function renderServices(accounts){
  for(const account of accounts){
   const button=document.createElement('button');button.className='service-card';button.dataset.id=account.id;
   const icon=document.createElement('span');icon.className='service-icon';
-  const logo=serviceLogo(account.service);
+  const logo=serviceLogo(account.service,account.label);
   if(logo){
    const image=document.createElement('img');image.src='../assets/'+logo;image.alt='';image.width=34;image.height=34;icon.append(image);
   }else icon.textContent=account.service.slice(0,1).toUpperCase();
@@ -80,7 +70,8 @@ async function refresh(scroll=false){
   $('greeting').textContent='Dịch vụ của bạn';$('empty').hidden=data.accounts.length>0;renderServices(data.accounts);
   if(selected&&!data.accounts.some(a=>a.id===selected))selected=null;
   if(data.details)selected=data.details.id;
-  renderDetails(data.details);notice('');
+  else if(!selected&&data.accounts.length===1)selected=data.accounts[0].id;
+  renderDetails(data.details,data.accounts.find(account=>account.id===selected));notice('');
   for(const card of $('services').children)card.classList.toggle('selected',card.dataset.id===selected);
   if(scroll&&data.details)$('details').scrollIntoView({behavior:'smooth',block:'nearest'});
  }catch(error){
