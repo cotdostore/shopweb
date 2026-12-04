@@ -166,6 +166,16 @@ async function addTotpLink(request,env) {
  await query(env,'INSERT INTO portal_config(key,value) VALUES(?,?)',key,value).run();
  return reply(totpLink(entry),201);
 }
+async function deleteTotpLink(request,env) {
+ const data=await body(request,2000);
+ const token=typeof data?.url==='string'&&data.url.startsWith(TOTP_URL+'#')
+  ?data.url.slice((TOTP_URL+'#').length):'';
+ if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw new Problem('Chọn link 2FA hợp lệ để xóa.');
+ const key='totp:'+await digest(token);
+ const deleted=await query(env,'DELETE FROM portal_config WHERE key=? RETURNING key',key).first();
+ if(!deleted)throw new Problem('Link 2FA không còn tồn tại.',404);
+ return reply({ok:true});
+}
 async function getTotpCode(request,env) {
  const token=/^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get('Authorization')??'')?.[1];
  if(!token)throw new Problem('Link 2FA không hợp lệ hoặc đã bị thu hồi.',401);
@@ -178,6 +188,7 @@ async function getTotpCode(request,env) {
 async function adminRoute(request,env,path) {
  await adminSession(request,env);
  if(path==='/admin/totp'&&request.method==='POST')return addTotpLink(request,env);
+  if(path==='/admin/totp'&&request.method==='DELETE')return deleteTotpLink(request,env);
  if(path==='/admin/state'&&request.method==='GET') {
   const [customerRows,accountRows,grantRows,configRows,totpRows]=await env.PORTAL_DB.batch([
    query(env,'SELECT * FROM portal_customers ORDER BY created_at DESC LIMIT 1000'),
