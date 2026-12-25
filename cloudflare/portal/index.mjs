@@ -73,6 +73,10 @@ async function adminLogin(request,env) {
  if(!repo.permissions?.admin)throw new Problem('Cần token có quyền quản trị repo cotdostore/shopweb.',403);
  return sessionReply(request,env,'admin');
 }
+export function isPortalAdmin(recipient,env) {
+ const admin=String(env.PORTAL_ADMIN_PSID??'');
+ return /^\d+$/.test(admin)&&String(recipient??'')===admin;
+}
 export async function createCustomer(env,rawId,displayName='',messengerId=null) {
  const accessId=normalizeId(rawId),hash=await accessHash(accessId,env.PORTAL_KEY);
  const id=crypto.randomUUID();
@@ -354,7 +358,8 @@ export async function portalCommand(command,argument,recipient,env) {
   }
   const user=await getCustomer(env,accessId);
   if(!user)throw new Problem('Chưa có ID này. Dùng /id để tạo trước.');
-  const sameChat=user.messenger_id===recipient;
+  // The configured, Meta-verified personal admin can manage every customer ID.
+  const sameChat=user.messenger_id===recipient||isPortalAdmin(recipient,env);
   if(command!=='cap'&&!sameChat)throw new Problem('ID thuộc cuộc chat khác. Kiểm tra tại trang quản trị.');
   if(command==='xoa') {
    if(!await deleteCustomer(env,user.id))throw new Problem('Không tìm thấy khách.',404);
